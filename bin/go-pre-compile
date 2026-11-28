@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+echo "==> Generating Go sources required by the bot"
+go generate .
+
+echo "==> Installing the Linux x86_64 ntgcalls static library"
+go run ./setup_ntgcalls.go
+
+if [[ ! -s libntgcalls.a ]]; then
+  echo "ERROR: setup completed but libntgcalls.a was not created." >&2
+  exit 1
+fi
+
+if [[ ! -s ntgcalls/ntgcalls.h ]]; then
+  echo "ERROR: ntgcalls header is missing." >&2
+  exit 1
+fi
+
+echo "==> ntgcalls native library is ready for the Heroku Go build"
