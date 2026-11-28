@@ -77,10 +77,10 @@ jobs:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
           QUANTITY: ${{ inputs.quantity }}
         run: |
-          curl --fail-with-body --silent --show-error -X PATCH "https://api.heroku.com/apps/${APP_NAME}/formation" \\
-            -H "Authorization: Bearer ${HEROKU_API_KEY}" \\
-            -H "Content-Type: application/json" \\
-            -H "Accept: application/vnd.heroku+json; version=3.docker-releases" \\
+          curl --fail-with-body --silent --show-error -X PATCH "https://api.heroku.com/apps/${APP_NAME}/formation" \
+            -H "Authorization: Bearer ${HEROKU_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/vnd.heroku+json; version=3.docker-releases" \
             --data-binary @- <<JSON
           {"updates":[{"type":"${PROCESS_TYPE}","docker_image":"${IMAGE_DIGEST}","quantity":${QUANTITY}}]}
           JSON
