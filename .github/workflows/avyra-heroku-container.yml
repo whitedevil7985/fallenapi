@@ -81,4 +81,6 @@ jobs:
             -H "Authorization: Bearer ${HEROKU_API_KEY}" \\
             -H "Content-Type: application/json" \\
             -H "Accept: application/vnd.heroku+json; version=3.docker-releases" \\
-            --data "{\\"updates\\":[{\\"type\\":\\"${PROCESS_TYPE}\\",\\"docker_image\\":\\"${IMAGE_DIGEST}\\",\\"quantity\\":${QUANTITY}}]}"
+            --data-binary @- <<JSON
+          {"updates":[{"type":"${PROCESS_TYPE}","docker_image":"${IMAGE_DIGEST}","quantity":${QUANTITY}}]}
+          JSON
