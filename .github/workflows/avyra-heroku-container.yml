@@ -1,6 +1,9 @@
 name: Heroku Container Deploy
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       app_name:
@@ -28,6 +31,10 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      APP_NAME: ${{ inputs.app_name || 'vanya01' }}
+      PROCESS_TYPE: ${{ inputs.process_type || 'worker' }}
+      QUANTITY: ${{ inputs.quantity || '1' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -35,8 +42,6 @@ jobs:
       - name: Validate deployment settings
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
-          APP_NAME: ${{ inputs.app_name }}
-          QUANTITY: ${{ inputs.quantity }}
         run: |
           test -n "$HEROKU_API_KEY" || (echo "::error::Add HEROKU_API_KEY in GitHub repository Actions secrets." && exit 1)
           [[ "$APP_NAME" =~ ^[a-z][a-z0-9-]{1,28}[a-z0-9]$ ]] || (echo "::error::Invalid Heroku app name." && exit 1)
@@ -49,7 +54,6 @@ jobs:
       - name: Switch app to Container stack
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
-          APP_NAME: ${{ inputs.app_name }}
         run: heroku stack:set container --app "$APP_NAME"
 
       - name: Log in to Heroku Container Registry
@@ -67,15 +71,12 @@ jobs:
           platforms: linux/amd64
           provenance: false
           push: true
-          tags: registry.heroku.com/${{ inputs.app_name }}/${{ inputs.process_type }}
+          tags: registry.heroku.com/${{ env.APP_NAME }}/${{ env.PROCESS_TYPE }}
 
       - name: Release container
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
-          APP_NAME: ${{ inputs.app_name }}
-          PROCESS_TYPE: ${{ inputs.process_type }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
-          QUANTITY: ${{ inputs.quantity }}
         run: |
           curl --fail-with-body --silent --show-error -X PATCH "https://api.heroku.com/apps/${APP_NAME}/formation" \
             -H "Authorization: Bearer ${HEROKU_API_KEY}" \
