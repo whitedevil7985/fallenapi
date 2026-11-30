@@ -213,20 +213,35 @@ func (y *youTubeData) downloadTrack(info *utils.TrackInfo, video bool) (string, 
 		return info.CdnURL, nil
 	}
 
+	var apiErr error
+
 	if isRiteshAPI() {
 		if config.StreamMode {
 			return GetStreamURL(info.Id, video), nil
 		}
-		if filePath, err := DownloadTrackToFile(info.Id, video, 720); err == nil {
+		filePath, err := DownloadTrackToFile(info.Id, video, 720)
+		if err == nil {
 			return filePath, nil
 		}
-	} else if !video && y.ApiUrl != "" && y.APIKey != "" {
-		if filePath, err := y.downloadWithApi(info.Id, video); err == nil {
+		apiErr = err
+		slog.Warn("API download failed, falling back to yt-dlp", "id", info.Id, "video", video, "error", err)
+	} else if config.ApiUrl != "" && config.ApiKey != "" {
+		filePath, err := downloadFromAnanyaAPI(info.Id, video)
+		if err == nil {
 			return filePath, nil
 		}
+		slog.Warn("API download failed", "id", info.Id, "video", video, "error", err)
+		if !strings.EqualFold(os.Getenv("YTDLP_FALLBACK"), "true") {
+			return "", fmt.Errorf("API download failed: %w", err)
+		}
+		apiErr = err
 	}
 
-	return y.downloadWithYtDlp(info.Id, video)
+	path, err := y.downloadWithYtDlp(info.Id, video)
+	if err != nil && apiErr != nil {
+		return "", fmt.Errorf("API error: %v | %w", apiErr, err)
+	}
+	return path, err
 }
 
 // buildYtdlpParams constructs the command-line parameters for yt-dlp to download media.
@@ -281,12 +296,17 @@ func (y *youTubeData) downloadWithYtDlp(videoID string, video bool) (string, err
 		return "", errors.New("videoID is empty")
 	}
 
+	ytdlpBin, err := ytdlpBinary()
+	if err != nil {
+		return "", err
+	}
+
 	ytdlpParams, cookieFile := y.buildYtdlpParams(videoID, video)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, ytdlpParams[0], ytdlpParams[1:]...)
+	cmd := exec.CommandContext(ctx, ytdlpBin, ytdlpParams[1:]...)
 
 	output, err := cmd.Output()
 	if err != nil {
