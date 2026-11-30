@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultDBName         = "Anon"
-	defaultAPIURL         = "https://api.riteshyt.in"
+	defaultAPIURL         = "https://ananyaxmusic-h-2fcc6ccbfb4f.herokuapp.com"
 	defaultService        = "youtube"
 	defaultDownloadsDir   = "downloads"
 	defaultSupportGroup   = "https://t.me/FallenSupport"
@@ -50,8 +50,8 @@ var (
 	MongoUri = os.Getenv("MONGO_URI")
 	DbName   = getEnv("DB_NAME", defaultDBName)
 
-	ApiUrl     = getEnv("API_URL", defaultAPIURL)
-	ApiKey     = os.Getenv("API_KEY")
+	ApiUrl     = getEnv("ANANYA_API_URL", defaultAPIURL)
+	ApiKey     = os.Getenv("ANANYA_API_KEY")
 	StreamMode = getEnvBool("STREAM_MODE", defaultStreamMode)
 	StreamType = strings.ToLower(getEnv("STREAM_TYPE", defaultStreamType))
 
