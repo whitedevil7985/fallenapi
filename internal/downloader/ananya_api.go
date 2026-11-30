@@ -1,4 +1,4 @@
-# Copyright By Akash Dakshwanshi (ZoxxOP)
+//Copyright By Akash Dakshwanshi (ZoxxOP)
 
 
 package downloader
