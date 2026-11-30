@@ -230,10 +230,10 @@ func (y *youTubeData) downloadTrack(info *utils.TrackInfo, video bool) (string, 
 		if err == nil {
 			return filePath, nil
 		}
-		slog.Warn("API download failed", "id", info.Id, "video", video, "error", err)
-		if !strings.EqualFold(os.Getenv("YTDLP_FALLBACK"), "true") {
-			return "", fmt.Errorf("API download failed: %w", err)
-		}
+		slog.Warn("API download failed; falling back to yt-dlp", "id", info.Id, "video", video, "error", err)
+		// The hosted download API can return transient 5xx errors or become
+		// unavailable. Always try the local yt-dlp fallback instead of failing
+		// the user's playback request.
 		apiErr = err
 	}
 
