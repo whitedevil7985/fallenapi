@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"ashoksahu/internal/config"
+	"ashokshau/tgmusic/internal/config"
 )
 
 
