@@ -123,3 +123,24 @@ func TestPlaylistUtils(t *testing.T) {
 		t.Fatalf("generateUniquePlaylistID generated invalid or duplicate IDs: %s, %s", id1, id2)
 	}
 }
+
+func TestBotScopedCollectionNames(t *testing.T) {
+	collections := []string{"users", "chats", "playlists", "assistant", "auth", "lang", "cache"}
+	const firstBotID int64 = 123456789
+	const secondBotID int64 = 987654321
+
+	for _, collection := range collections {
+		first := botCollectionName(collection, firstBotID)
+		second := botCollectionName(collection, secondBotID)
+
+		if first == second {
+			t.Fatalf("collection %q is shared by different bots: %q", collection, first)
+		}
+		if first != collection+"_bot_123456789" {
+			t.Errorf("unexpected collection name for first bot: %q", first)
+		}
+		if second != collection+"_bot_987654321" {
+			t.Errorf("unexpected collection name for second bot: %q", second)
+		}
+	}
+}
