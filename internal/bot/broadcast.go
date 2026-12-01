@@ -38,6 +38,7 @@ type pendingBroadcast struct {
 	targets  []int64
 	groups   map[int64]bool
 	copyMode bool
+	pinMode  bool
 	mode     string
 }
 
@@ -129,6 +130,7 @@ func broadcastHandler(c *td.Client, m *td.Message) error {
 
 	mode := "both"
 	copyMode := false
+	pinMode := false
 	for _, arg := range strings.Fields(Args(m)) {
 		switch arg {
 		case "-chat":
@@ -139,8 +141,10 @@ func broadcastHandler(c *td.Client, m *td.Message) error {
 			mode = "both"
 		case "-copy":
 			copyMode = true
+		case "-pin":
+			pinMode = true
 		default:
-			_, _ = m.ReplyText(c, "Unknown option: "+arg+"\nUse /broadcast -chat, -user, -both or -copy.", nil)
+			_, _ = m.ReplyText(c, "Unknown option: "+arg+"\nUse /broadcast -chat, -user, -both, -copy or -pin.", nil)
 			return td.EndGroups
 		}
 	}
@@ -190,10 +194,12 @@ func broadcastHandler(c *td.Client, m *td.Message) error {
 			"👥 <b>Groups:</b> %d\n"+
 			"👤 <b>Users:</b> %d\n"+
 			"📦 <b>Total recipients:</b> %d\n"+
-			"📨 <b>Delivery:</b> %s\n\n"+
+			"📨 <b>Delivery:</b> %s\n"+
+			"📌 <b>Pin in groups:</b> %s\n\n"+
 			"Confirm to start sending this replied message.",
 		strings.ToUpper(mode), len(chats), len(users), len(targets),
 		map[bool]string{true: "Copy", false: "Forward"}[copyMode],
+		map[bool]string{true: "Enabled (groups only)", false: "Disabled"}[pinMode],
 	)
 	status, err := m.ReplyText(c, preview, &td.SendMessageOpts{
 		ParseMode:   td.ParseModeHTML,
@@ -206,7 +212,7 @@ func broadcastHandler(c *td.Client, m *td.Message) error {
 	broadcastMu.Lock()
 	pendingBroadcasts[id] = &pendingBroadcast{
 		ownerID: m.SenderID(), reply: reply, status: status,
-		targets: targets, groups: groups, copyMode: copyMode, mode: mode,
+		targets: targets, groups: groups, copyMode: copyMode, pinMode: pinMode, mode: mode,
 	}
 	broadcastMu.Unlock()
 	return td.EndGroups
@@ -254,7 +260,7 @@ func broadcastControlCallbackHandler(c *td.Client, cb *td.UpdateNewCallbackQuery
 		broadcastCancelFlag.Store(false)
 		_ = cb.Answer(c, "Broadcast started.", nil)
 		_, _ = pending.status.EditText(c,
-			fmt.Sprintf("🚀 <b>Broadcast started</b>\nAudience: %s\nTotal: %d\nSent: 0 | Failed: 0", strings.ToUpper(pending.mode), len(pending.targets)),
+			fmt.Sprintf("🚀 <b>Broadcast started</b>\nAudience: %s\nTotal: %d\nSent: 0 | Failed: 0\n📌 Pin in groups: %s", strings.ToUpper(pending.mode), len(pending.targets), map[bool]string{true: "ON", false: "OFF"}[pending.pinMode]),
 			&td.EditMessageTextOpts{ParseMode: td.ParseModeHTML, ReplyMarkup: broadcastProgressKeyboard(id)})
 		go runBroadcast(c, pending, id)
 		return nil
@@ -297,6 +303,7 @@ func runBroadcast(c *td.Client, job *pendingBroadcast, id string) {
 
 	total := len(job.targets)
 	sent, failed, groupSent, userSent := 0, 0, 0, 0
+	pinned, pinFailed := 0, 0
 	var failedBuilder strings.Builder
 	stopped := false
 	lastUpdate := time.Now()
@@ -317,6 +324,9 @@ func runBroadcast(c *td.Client, job *pendingBroadcast, id string) {
 			state, strings.ToUpper(job.mode), percent, sent+failed, total,
 			sent, failed, groupSent, userSent,
 		)
+		if job.pinMode {
+			text += fmt.Sprintf("\n📌 Pinned: %d\n⚠️ Pin failed: %d (check bot admin pin permission)", pinned, pinFailed)
+		}
 		markup := broadcastProgressKeyboard(id)
 		if final {
 			markup = nil
@@ -332,17 +342,26 @@ func runBroadcast(c *td.Client, job *pendingBroadcast, id string) {
 		}
 
 		for {
+			var sentMessage *td.Message
 			var sendErr error
 			if job.copyMode {
-				_, sendErr = job.reply.Copy(c, chatID, &td.CopyMessageOpts{ReplyMarkup: job.reply.ReplyMarkup})
+				sentMessage, sendErr = job.reply.Copy(c, chatID, &td.CopyMessageOpts{ReplyMarkup: job.reply.ReplyMarkup})
 			} else {
-				_, sendErr = job.reply.Forward(c, chatID, &td.ForwardMessageOpts{})
+				sentMessage, sendErr = job.reply.Forward(c, chatID, &td.ForwardMessageOpts{})
 			}
 
 			if sendErr == nil {
 				sent++
 				if job.groups[chatID] {
 					groupSent++
+					if job.pinMode && sentMessage != nil {
+						if pinErr := sentMessage.Pin(c, &td.PinChatMessageOpts{DisableNotification: true}); pinErr != nil {
+							pinFailed++
+							c.Logger.Warn("Broadcast message sent but could not be pinned", "chat_id", chatID, "message_id", sentMessage.Id, "error", pinErr)
+						} else {
+							pinned++
+						}
+					}
 				} else {
 					userSent++
 				}
