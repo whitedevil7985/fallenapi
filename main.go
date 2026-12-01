@@ -53,10 +53,6 @@ func main() {
 	defer stopDisk()
 	disk.Start(diskContext, downloadsDir)
 
-	if err := db.InitDatabase(); err != nil {
-		panic("failed to connect database: " + err.Error())
-	}
-
 	tdDir := "td"
 	_ = os.Remove(tdDir)
 	manager := gotdbot.NewClientManager("")
@@ -75,6 +71,11 @@ func main() {
 	client, err := manager.RegisterClient(config.ApiId, config.ApiHash, config.Token, clientConfig)
 	if err != nil {
 		panic("failed to register client: " + err.Error())
+	}
+
+	// Each deployment scopes its MongoDB collections to its primary Telegram bot.
+	if err := db.InitDatabase(client.Me().Id); err != nil {
+		panic("failed to connect database: " + err.Error())
 	}
 
 	if config.DlBotToken != "" {
