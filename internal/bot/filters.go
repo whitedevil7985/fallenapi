@@ -12,7 +12,6 @@ import (
 	"ashokshau/tgmusic/internal/cache"
 	"ashokshau/tgmusic/internal/db"
 	"ashokshau/tgmusic/internal/utils"
-	"slices"
 	"strings"
 
 	td "github.com/AshokShau/gotdbot"
@@ -73,7 +72,7 @@ func adminMode(c *td.Client, m *td.Message) bool {
 	case utils.Everyone:
 		return true
 	case utils.Admins:
-		if db.Instance.IsAdmin(chatID, userID) || db.Instance.IsAuthUser(chatID, userID) {
+		if _, err := cache.GetUserAdmin(c, chatID, userID, false); err == nil || db.Instance.IsAuthUser(chatID, userID) {
 			return true
 		}
 		_, _ = replyOrSend(c, m, "You must be an administrator to use this command.", nil)
@@ -100,7 +99,7 @@ func adminModeCB(c *td.Client, cb *td.UpdateNewCallbackQuery) bool {
 	case utils.Everyone:
 		return true
 	case utils.Admins:
-		if db.Instance.IsAdmin(chatID, userID) || db.Instance.IsAuthUser(chatID, userID) {
+		if _, err := cache.GetUserAdmin(c, chatID, userID, false); err == nil || db.Instance.IsAuthUser(chatID, userID) {
 			return true
 		}
 		_ = cb.Answer(c, "You must be an administrator to use this action.", &td.CallbackAnswerOpts{ShowAlert: true})
@@ -125,17 +124,9 @@ func playMode(c *td.Client, m *td.Message) bool {
 	deleteCmd(c, m)
 
 	if db.Instance.GetPlayMode(chatID) {
-		admins, err := cache.GetAdmins(c, chatID, false)
-		if err != nil {
-			c.Logger.Warn("getAdmins error", "error", err)
-			return false
-		}
-
 		senderID := m.SenderID()
-		admin := slices.ContainsFunc(admins, func(a *td.ChatMember) bool {
-			return SenderID(a.MemberId) == senderID
-		})
-		if !admin && !db.Instance.IsAuthUser(chatID, senderID) {
+		_, adminErr := cache.GetUserAdmin(c, chatID, senderID, false)
+		if adminErr != nil && !db.Instance.IsAuthUser(chatID, senderID) {
 			_, _ = replyOrSend(c, m, "Play mode is enabled. Only administrators and authorized users can start playback.", nil)
 			return false
 		}
