@@ -18,10 +18,6 @@ import (
 )
 
 func skipHandler(c *td.Client, m *td.Message) error {
-	if !commandTargetsThisBot(c, m) {
-		return td.EndGroups
-	}
-
 	if !adminMode(c, m) {
 		return td.EndGroups
 	}
