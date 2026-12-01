@@ -33,6 +33,7 @@ const (
 	ytClientVer       = "2.20250101.01.00"
 	defaultUserAgent  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 	requestRetryDelay = 200 * time.Millisecond
+	primarySearchAPITimeout = 2500 * time.Millisecond
 )
 
 type ytClientProfile struct {
@@ -295,7 +296,12 @@ func searchYouTube(query string, limit int, parentContext ...context.Context) ([
 	defer cancel()
 
 	if isRiteshAPI() && config.ApiKey != "" {
-		if resp, err := SearchAPI(ctx, query, limit); err == nil && len(resp.Results) > 0 {
+		// Keep the hosted search API as the first choice, but don't let an
+		// overloaded API consume the full search deadline before fallback.
+		apiCtx, apiCancel := context.WithTimeout(ctx, primarySearchAPITimeout)
+		resp, apiErr := SearchAPI(apiCtx, query, limit)
+		apiCancel()
+		if apiErr == nil && resp != nil && len(resp.Results) > 0 {
 			return resp.Results, nil
 		}
 	}
