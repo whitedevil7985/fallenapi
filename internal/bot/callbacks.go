@@ -27,6 +27,31 @@ func playCallbackHandler(c *td.Client, cb *td.UpdateNewCallbackQuery) error {
 	}
 
 	chatID := cb.ChatId
+
+	// Handle skip before fetching user details; this action does not need
+	// a user profile lookup and should acknowledge the callback immediately.
+	if strings.Contains(data, "play_skip") {
+		if !cache.ChatCache.IsActive(chatID) {
+			_ = cb.Answer(c, "There is no active playback.", nil)
+			return nil
+		}
+
+		started := calls.Calls.PlayNextAsync(c, chatID, func(err error) {
+			if err != nil {
+				c.Logger.Warn("Failed to skip track from player controls", "chat_id", chatID, "error", err)
+				_, _ = c.SendMessage(chatID, "Unable to skip the current track.", nil)
+			}
+		})
+		if !started {
+			_ = cb.Answer(c, "A track change is already in progress.", nil)
+			return nil
+		}
+
+		_ = cb.Answer(c, "Skipping current track...")
+		_ = c.DeleteMessages(chatID, []int64{cb.MessageId}, &td.DeleteMessagesOpts{Revoke: true})
+		return nil
+	}
+
 	user, err := c.GetUser(cb.SenderUserId)
 	if err != nil {
 		user = &td.User{FirstName: "Unknown", Id: cb.SenderUserId}
@@ -59,16 +84,6 @@ func playCallbackHandler(c *td.Client, cb *td.UpdateNewCallbackQuery) error {
 	}
 
 	switch {
-	case strings.Contains(data, "play_skip"):
-		if err := calls.Calls.PlayNext(c, chatID); err != nil {
-			_ = cb.Answer(c, "Unable to skip the current track.", nil)
-			_, _ = cb.EditMessageText(c, "Unable to skip the current track.", &td.EditMessageTextOpts{ReplyMarkup: utils.ControlButtonsWithAutoplay("", cache.ChatCache.GetAutoplay(chatID)), ParseMode: "HTML", DisableWebPagePreview: true})
-			return nil
-		}
-		_ = cb.Answer(c, "Track skipped.", nil)
-		_ = c.DeleteMessages(chatID, []int64{cb.MessageId}, &td.DeleteMessagesOpts{Revoke: true})
-		return nil
-
 	case strings.Contains(data, "play_stop"):
 		if err := calls.Calls.Stop(chatID, false); err != nil {
 			_ = cb.Answer(c, "Unable to stop playback.", nil)
