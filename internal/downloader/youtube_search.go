@@ -27,12 +27,12 @@ import (
 )
 
 const (
-	ytBaseURL         = "https://www.youtube.com"
-	ytWatchURL        = ytBaseURL + "/watch?v="
-	ytAPIKey          = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
-	ytClientVer       = "2.20250101.01.00"
-	defaultUserAgent  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-	requestRetryDelay = 200 * time.Millisecond
+	ytBaseURL               = "https://www.youtube.com"
+	ytWatchURL              = ytBaseURL + "/watch?v="
+	ytAPIKey                = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
+	ytClientVer             = "2.20250101.01.00"
+	defaultUserAgent        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+	requestRetryDelay       = 200 * time.Millisecond
 	primarySearchAPITimeout = 2500 * time.Millisecond
 )
 
