@@ -31,6 +31,9 @@ type TelegramCalls struct {
 	inviteCache        *cache.Cache[string]
 	streamEndCallbacks []func(chatID int64, t ntgcalls.StreamType, d ntgcalls.StreamDevice)
 	timeOffsets        map[int64]uint64
+
+	advanceMu sync.Mutex
+	advancing map[int64]bool
 }
 
 var (
@@ -45,6 +48,7 @@ func getCalls() *TelegramCalls {
 			statusCache: cache.NewCache[td.ChatMemberStatus](2 * time.Hour),
 			inviteCache: cache.NewCache[string](2 * time.Hour),
 			timeOffsets: make(map[int64]uint64),
+			advancing:  make(map[int64]bool),
 		}
 	})
 	return instance
