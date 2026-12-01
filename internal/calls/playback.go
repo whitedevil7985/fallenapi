@@ -216,7 +216,54 @@ func (c *TelegramCalls) prepareTrackDownload(bot *td.Client, song *utils.PlayerC
 	return nil
 }
 
+// beginAdvance ensures only one queue transition runs per chat at a time.
+// This prevents a manual skip and a stream-end callback from advancing twice.
+func (c *TelegramCalls) beginAdvance(chatID int64) bool {
+	c.advanceMu.Lock()
+	defer c.advanceMu.Unlock()
+
+	if c.advancing[chatID] {
+		return false
+	}
+	c.advancing[chatID] = true
+	return true
+}
+
+func (c *TelegramCalls) endAdvance(chatID int64) {
+	c.advanceMu.Lock()
+	delete(c.advancing, chatID)
+	c.advanceMu.Unlock()
+}
+
+// PlayNext advances playback synchronously. User-facing handlers should use
+// PlayNextAsync so song downloads and voice-chat joins do not block updates.
 func (c *TelegramCalls) PlayNext(bot *td.Client, chatID int64, quiet ...bool) error {
+	if !c.beginAdvance(chatID) {
+		return nil
+	}
+	defer c.endAdvance(chatID)
+
+	return c.playNext(bot, chatID, quiet...)
+}
+
+// PlayNextAsync performs the track transition in the background.
+// It returns false if another transition is already running for this chat.
+func (c *TelegramCalls) PlayNextAsync(bot *td.Client, chatID int64, done func(error), quiet ...bool) bool {
+	if !c.beginAdvance(chatID) {
+		return false
+	}
+
+	go func() {
+		err := c.playNext(bot, chatID, quiet...)
+		c.endAdvance(chatID)
+		if done != nil {
+			done(err)
+		}
+	}()
+	return true
+}
+
+func (c *TelegramCalls) playNext(bot *td.Client, chatID int64, quiet ...bool) error {
 	loop := cache.ChatCache.GetLoopCount(chatID)
 	if loop > 0 {
 		cache.ChatCache.SetLoopCount(chatID, loop-1)
@@ -263,7 +310,8 @@ func (c *TelegramCalls) playTrack(bot *td.Client, chatID int64, song *utils.Play
 // PlayTrackWithMessage starts the queued track using an existing progress message.
 func (c *TelegramCalls) PlayTrackWithMessage(bot *td.Client, reply *td.Message, chatID int64, song *utils.PlayerCache, quiet ...bool) error {
 	if err := c.prepareTrackDownload(bot, song, reply); err != nil {
-		return c.PlayNext(bot, chatID, quiet...)
+		// Already inside a queue transition; recurse without reacquiring its guard.
+		return c.playNext(bot, chatID, quiet...)
 	}
 
 	if err := c.PlayMedia(bot, chatID, song.FilePath, song.IsVideo); err != nil {
