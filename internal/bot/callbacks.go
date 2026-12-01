@@ -47,7 +47,7 @@ func playCallbackHandler(c *td.Client, cb *td.UpdateNewCallbackQuery) error {
 			return nil
 		}
 
-		_ = cb.Answer(c, "Skipping current track...")
+		_ = cb.Answer(c, "Skipping current track...", nil)
 		_ = c.DeleteMessages(chatID, []int64{cb.MessageId}, &td.DeleteMessagesOpts{Revoke: true})
 		return nil
 	}
