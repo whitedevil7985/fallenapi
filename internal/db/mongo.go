@@ -87,7 +87,6 @@ func InitDatabase(botID int64) error {
 		assistantCache: cache.NewCache[int](20 * time.Minute),
 		authCache:      cache.NewCache[[]int64](20 * time.Minute),
 		langCache:      cache.NewCache[string](20 * time.Minute),
-		loggerCache:    cache.NewCache[string](20 * time.Minute),
 		loggerCache:    cache.NewCache[bool](20 * time.Minute),
 		blChatsCache:   cache.NewCache[[]int64](20 * time.Minute),
 		blUsersCache:   cache.NewCache[[]int64](20 * time.Minute),
