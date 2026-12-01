@@ -172,6 +172,14 @@ func downloadFile(urlStr, fileName string, overwrite bool) (string, error) {
 		return "", errors.New("an empty URL was provided")
 	}
 
+	// Check the local cache before any network request. The previous order
+	// waited for the remote API even when the media file was already available.
+	if !overwrite && fileName != "" {
+		if info, err := os.Stat(fileName); err == nil && info.Size() > 0 {
+			return fileName, nil
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
 	defer cancel()
 
