@@ -16,6 +16,10 @@ import (
 )
 
 var AdminCache = NewCache[[]*td.ChatMember](time.Hour)
+
+// MemberCache avoids fetching the full administrator list for every command.
+// Membership updates refresh entries immediately; the TTL is a safety fallback.
+var MemberCache = NewCache[*td.ChatMember](5 * time.Minute)
 var allCreatorRights = td.ChatAdministratorRights{
 	CanChangeInfo:           true,
 	CanDeleteMessages:       true,
@@ -38,6 +42,10 @@ var allCreatorRights = td.ChatAdministratorRights{
 
 func adminCacheKey(chatID int64) string {
 	return fmt.Sprintf("admins:%d", chatID)
+}
+
+func memberCacheKey(chatID, userID int64) string {
+	return fmt.Sprintf("member:%d:%d", chatID, userID)
 }
 
 func memberID(member *td.ChatMember) (int64, bool) {
@@ -118,35 +126,46 @@ func GetAdmins(client *td.Client, chatID int64, forceReload bool) ([]*td.ChatMem
 		admins[i] = &res.Members[i]
 	}
 
+	// Seed the single-member cache from the full list when it is fetched.
+	for _, admin := range admins {
+		if id, ok := memberID(admin); ok {
+			MemberCache.Set(memberCacheKey(chatID, id), admin)
+		}
+	}
 	AdminCache.Set(key, admins)
 
 	return admins, nil
 }
 
-// GetUserAdmin returns the administrator record for userID.
+// GetUserAdmin returns the administrator record for one user.
 //
-// The lookup uses the cached administrator list unless forceReload is true.
+// It uses a short-lived per-member cache and fetches only the requested member
+// on a cache miss. This avoids a full SearchChatMembers call in command handlers.
 func GetUserAdmin(
 	client *td.Client,
 	chatID, userID int64,
 	forceReload bool,
 ) (*td.ChatMember, error) {
-	admins, err := GetAdmins(client, chatID, forceReload)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, admin := range admins {
-		if id, ok := memberID(admin); ok && id == userID {
-			return admin, nil
+	key := memberCacheKey(chatID, userID)
+	if forceReload {
+		MemberCache.Delete(key)
+	} else if member, ok := MemberCache.Get(key); ok {
+		if isAdministrator(member) {
+			return member, nil
 		}
+		return nil, fmt.Errorf("user %d is not an administrator in chat %d", userID, chatID)
 	}
 
-	return nil, fmt.Errorf(
-		"user %d is not an administrator in chat %d",
-		userID,
-		chatID,
-	)
+	member, err := client.GetChatMember(chatID, td.MessageSenderUser{UserId: userID})
+	if err != nil {
+		return nil, fmt.Errorf("fetch member %d in chat %d: %w", userID, chatID, err)
+	}
+	MemberCache.Set(key, member)
+
+	if !isAdministrator(member) {
+		return nil, fmt.Errorf("user %d is not an administrator in chat %d", userID, chatID)
+	}
+	return member, nil
 }
 
 // GetRights returns the administrator rights for userID.
@@ -186,10 +205,13 @@ func GetRights(
 func ClearAdminCache(chatID int64) {
 	if chatID == 0 {
 		AdminCache.Clear()
+		MemberCache.Clear()
 		return
 	}
 
 	AdminCache.Delete(adminCacheKey(chatID))
+	// The generic cache has no prefix delete; clear it on an explicit admin reload.
+	MemberCache.Clear()
 }
 
 func UpdateAdminCache(chatID int64, member *td.ChatMember) {
@@ -197,14 +219,17 @@ func UpdateAdminCache(chatID int64, member *td.ChatMember) {
 		return
 	}
 
-	key := adminCacheKey(chatID)
-
-	admins, ok := AdminCache.Get(key)
+	userID, ok := memberID(member)
 	if !ok {
 		return
 	}
 
-	userID, ok := memberID(member)
+	// Refresh the member-level status cache for every membership update,
+	// including demotions and removals.
+	MemberCache.Set(memberCacheKey(chatID, userID), member)
+
+	key := adminCacheKey(chatID)
+	admins, ok := AdminCache.Get(key)
 	if !ok {
 		return
 	}
