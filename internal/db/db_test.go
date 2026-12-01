@@ -22,27 +22,23 @@ func newTestDB() *Database {
 func TestDatabaseCacheHits(t *testing.T) {
 	db := newTestDB()
 
-	// Language Cache Hit
 	db.langCache.Set(toKey(101), "hi")
 	lang, err := db.GetLanguage(101)
 	if err != nil || lang != "hi" {
 		t.Fatalf("expected lang 'hi', got '%s' (err: %v)", lang, err)
 	}
 
-	// Assistant Cache Hit
 	db.assistantCache.Set(toKey(101), 3)
 	ass, err := db.GetAssistant(101)
 	if err != nil || ass != 3 {
 		t.Fatalf("expected assistant 3, got %d (err: %v)", ass, err)
 	}
 
-	// Logger Status Cache Hit
 	db.loggerCache.Set("logger", true)
 	if !db.GetLoggerStatus() {
 		t.Fatalf("expected logger status true")
 	}
 
-	// Blacklist Chats Cache Hit
 	db.blChatsCache.Set("bl_chats", []int64{1001, 1002})
 	blChats := db.GetBlacklistedChats()
 	if len(blChats) != 2 || blChats[0] != 1001 {
@@ -55,7 +51,6 @@ func TestDatabaseCacheHits(t *testing.T) {
 		t.Fatalf("expected chat 9999 NOT to be blacklisted")
 	}
 
-	// Blacklist Users Cache Hit
 	db.blUsersCache.Set("bl_users", []int64{5001})
 	blUsers := db.GetBlacklistedUsers()
 	if len(blUsers) != 1 || blUsers[0] != 5001 {
@@ -65,21 +60,18 @@ func TestDatabaseCacheHits(t *testing.T) {
 		t.Fatalf("expected user 5001 to be blacklisted")
 	}
 
-	// User Exist Cache Hit
 	db.userCache.Set(toKey(2001), &Users{ID: 2001})
 	exists, err := db.IsUserExist(2001)
 	if err != nil || !exists {
 		t.Fatalf("expected user 2001 to exist")
 	}
 
-	// Auth Users Cache Hit
 	db.authCache.Set(toKey(3001), []int64{7001, 7002})
 	auths := db.GetAuthUsers(3001)
 	if len(auths) != 2 || auths[0] != 7001 {
 		t.Fatalf("unexpected auth users: %v", auths)
 	}
 
-	// Chat Cache Hits
 	chatObj := &Chats{
 		ID:        3001,
 		PlayType:  1,
@@ -121,5 +113,26 @@ func TestPlaylistUtils(t *testing.T) {
 	id2 := generateUniquePlaylistID()
 	if id1 == "" || id2 == "" || id1 == id2 {
 		t.Fatalf("generateUniquePlaylistID generated invalid or duplicate IDs: %s, %s", id1, id2)
+	}
+}
+
+func TestBotScopedCollectionNames(t *testing.T) {
+	collections := []string{"users", "chats", "playlists", "assistant", "auth", "lang", "cache"}
+	const firstBotID int64 = 123456789
+	const secondBotID int64 = 987654321
+
+	for _, collection := range collections {
+		first := botCollectionName(collection, firstBotID)
+		second := botCollectionName(collection, secondBotID)
+
+		if first == second {
+			t.Fatalf("collection %q is shared by different bots: %q", collection, first)
+		}
+		if first != collection+"_bot_123456789" {
+			t.Errorf("unexpected collection name for first bot: %q", first)
+		}
+		if second != collection+"_bot_987654321" {
+			t.Errorf("unexpected collection name for second bot: %q", second)
+		}
 	}
 }
