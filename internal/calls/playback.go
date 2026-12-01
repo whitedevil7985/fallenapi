@@ -333,10 +333,23 @@ func (c *TelegramCalls) PrefetchNext(bot *td.Client, chatID int64) {
 	c.prefetchMu.Unlock()
 
 	go func() {
-		c.prefetchSlots <- struct{}{}
-		path, err := downloader.DlCachedTrack(song, bot, nil)
-		<-c.prefetchSlots
+		// Prefetch opportunistically; never queue behind other groups' downloads.
+		// If all slots are busy, playback falls back to its normal on-demand path.
+		select {
+		case c.prefetchSlots <- struct{}{}:
+			defer func() { <-c.prefetchSlots }()
+		default:
+			c.prefetchMu.Lock()
+			job.err = errors.New("prefetch capacity is busy")
+			if c.prefetching[chatID] == job {
+				delete(c.prefetching, chatID)
+			}
+			close(job.done)
+			c.prefetchMu.Unlock()
+			return
+		}
 
+		path, err := downloader.DlCachedTrack(song, bot, nil)
 		nextKey := prefetchTrackKey(cache.ChatCache.GetUpcomingTrack(chatID))
 
 		c.prefetchMu.Lock()
