@@ -18,10 +18,6 @@ import (
 )
 
 func skipHandler(c *td.Client, m *td.Message) error {
-	if !adminMode(c, m) {
-		return td.EndGroups
-	}
-
 	chatID := m.ChatId
 	if !cache.ChatCache.IsActive(chatID) {
 		_, _ = replyOrSend(c, m, "The bot is not streaming in the video chat.", nil)
