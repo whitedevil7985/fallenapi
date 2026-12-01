@@ -699,6 +699,7 @@ func (c *TelegramCalls) Stop(chatId int64, banned bool) error {
 	c.clearPlayedTimeOffset(chatId)
 	cache.ChatCache.SetAutoplay(chatId, false)
 	cache.ChatCache.ClearChat(chatId)
+	c.clearPrefetch(chatId)
 
 	acc, index, err := c.GetAccount(chatId)
 	if err != nil {
