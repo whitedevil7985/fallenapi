@@ -292,6 +292,109 @@ func (c *TelegramCalls) playNext(bot *td.Client, chatID int64, quiet ...bool) er
 	return c.handleNoSong(bot, chatID, silent)
 }
 
+func prefetchTrackKey(song *utils.PlayerCache) string {
+	if song == nil {
+		return ""
+	}
+	if song.TrackID != "" {
+		return song.TrackID
+	}
+	return song.URL
+}
+
+// PrefetchNext downloads only the next queued track in the background.
+// At most three groups prefetch simultaneously, keeping Heroku resource use bounded.
+func (c *TelegramCalls) PrefetchNext(bot *td.Client, chatID int64) {
+	song := cache.ChatCache.GetUpcomingTrack(chatID)
+	if song == nil || song.FilePath != "" || song.Platform == utils.DirectLink {
+		return
+	}
+
+	key := prefetchTrackKey(song)
+	if key == "" {
+		return
+	}
+
+	c.prefetchMu.Lock()
+	if cached, ok := c.prefetched[chatID]; ok {
+		if cached.trackKey == key {
+			c.prefetchMu.Unlock()
+			return
+		}
+		delete(c.prefetched, chatID)
+	}
+	if job := c.prefetching[chatID]; job != nil {
+		c.prefetchMu.Unlock()
+		return
+	}
+
+	job := &prefetchJob{trackKey: key, done: make(chan struct{})}
+	c.prefetching[chatID] = job
+	c.prefetchMu.Unlock()
+
+	go func() {
+		c.prefetchSlots <- struct{}{}
+		path, err := downloader.DlCachedTrack(song, bot, nil)
+		<-c.prefetchSlots
+
+		nextKey := prefetchTrackKey(cache.ChatCache.GetUpcomingTrack(chatID))
+
+		c.prefetchMu.Lock()
+		job.path = path
+		job.err = err
+		if c.prefetching[chatID] == job {
+			delete(c.prefetching, chatID)
+			if err == nil && path != "" && nextKey == key {
+				c.prefetched[chatID] = prefetchedFile{trackKey: key, path: path}
+			}
+		}
+		close(job.done)
+		c.prefetchMu.Unlock()
+
+		if err != nil {
+			slog.Debug("[Prefetch] Next track download failed; it will download on demand",
+				"chat_id", chatID, "track_id", key, "error", err)
+		}
+		if nextKey != "" && nextKey != key {
+			c.PrefetchNext(bot, chatID)
+		}
+	}()
+}
+
+func (c *TelegramCalls) takePrefetchedPath(chatID int64, song *utils.PlayerCache) string {
+	key := prefetchTrackKey(song)
+	if key == "" {
+		return ""
+	}
+
+	c.prefetchMu.Lock()
+	if cached, ok := c.prefetched[chatID]; ok {
+		if cached.trackKey == key {
+			delete(c.prefetched, chatID)
+			c.prefetchMu.Unlock()
+			return cached.path
+		}
+		delete(c.prefetched, chatID)
+	}
+	job := c.prefetching[chatID]
+	c.prefetchMu.Unlock()
+
+	if job != nil && job.trackKey == key {
+		<-job.done
+		if job.err == nil {
+			return job.path
+		}
+	}
+	return ""
+}
+
+func (c *TelegramCalls) clearPrefetch(chatID int64) {
+	c.prefetchMu.Lock()
+	delete(c.prefetched, chatID)
+	delete(c.prefetching, chatID)
+	c.prefetchMu.Unlock()
+}
+
 func (c *TelegramCalls) handleNoSong(bot *td.Client, chatID int64, quiet ...bool) error {
 	_ = c.Stop(chatID, false)
 	return nil
@@ -309,6 +412,9 @@ func (c *TelegramCalls) playTrack(bot *td.Client, chatID int64, song *utils.Play
 
 // PlayTrackWithMessage starts the queued track using an existing progress message.
 func (c *TelegramCalls) PlayTrackWithMessage(bot *td.Client, reply *td.Message, chatID int64, song *utils.PlayerCache, quiet ...bool) error {
+	if song.FilePath == "" {
+		song.FilePath = c.takePrefetchedPath(chatID, song)
+	}
 	if err := c.prepareTrackDownload(bot, song, reply); err != nil {
 		// Already inside a queue transition; recurse without reacquiring its guard.
 		return c.playNext(bot, chatID, quiet...)
@@ -318,6 +424,9 @@ func (c *TelegramCalls) PlayTrackWithMessage(bot *td.Client, reply *td.Message, 
 		_, _ = reply.EditText(bot, err.Error(), &td.EditMessageTextOpts{ParseMode: "HTML", DisableWebPagePreview: true})
 		return nil
 	}
+
+	// Start preparing the following queue item while this track is streaming.
+	c.PrefetchNext(bot, chatID)
 
 	if song.Duration == 0 {
 		song.Duration = utils.GetMediaDuration(song.FilePath)
