@@ -47,7 +47,11 @@ type Database struct {
 var Instance *Database
 
 // InitDatabase initializes the database connection and sets up the global instance.
-func InitDatabase() error {
+func InitDatabase(botID int64) error {
+	if botID <= 0 {
+		return fmt.Errorf("invalid Telegram bot ID: %d", botID)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -63,16 +67,20 @@ func InitDatabase() error {
 	}
 
 	db := client.Database(config.DbName)
+	collection := func(name string) *mongo.Collection {
+		return db.Collection(botCollectionName(name, botID))
+	}
+
 	Instance = &Database{
 		client:      client,
 		DB:          db,
-		chatDB:      db.Collection("chats"),
-		userDB:      db.Collection("users"),
-		playlistDB:  db.Collection("playlists"),
-		assistantDB: db.Collection("assistant"),
-		authDB:      db.Collection("auth"),
-		langDB:      db.Collection("lang"),
-		cacheDB:     db.Collection("cache"),
+		chatDB:      collection("chats"),
+		userDB:      collection("users"),
+		playlistDB:  collection("playlists"),
+		assistantDB: collection("assistant"),
+		authDB:      collection("auth"),
+		langDB:      collection("lang"),
+		cacheDB:     collection("cache"),
 
 		chatCache:      cache.NewCache[*Chats](20 * time.Minute),
 		userCache:      cache.NewCache[*Users](20 * time.Minute),
@@ -85,11 +93,22 @@ func InitDatabase() error {
 	}
 
 	if err := client.Ping(ctx, nil); err != nil {
+		_ = client.Disconnect(context.Background())
+		Instance = nil
 		return fmt.Errorf("failed to ping database: %w", err)
 	}
 
-	slog.Info("[DB] The database connection has been successfully established.")
+	slog.Info("[DB] The MongoDB connection has been established.",
+		"bot_id", botID,
+		"database", config.DbName,
+	)
 	return nil
+}
+
+// botCollectionName keeps each Telegram bot's records in its own collection
+// while allowing multiple bots to share one MongoDB database.
+func botCollectionName(name string, botID int64) string {
+	return fmt.Sprintf("%s_bot_%d", name, botID)
 }
 
 func toKey(id int64) string {
