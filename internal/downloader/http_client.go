@@ -205,8 +205,8 @@ func downloadFile(urlStr, fileName string, overwrite bool) (string, error) {
 	}
 
 	if !overwrite {
-		if _, err := os.Stat(fileName); err == nil {
-			return fileName, nil // File already exists, no need to download again.
+		if info, err := os.Stat(fileName); err == nil && info.Size() > 0 {
+			return fileName, nil // A non-empty file already exists; do not replace it.
 		}
 	}
 
