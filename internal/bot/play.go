@@ -395,6 +395,9 @@ func handleMultipleTracks(c *td.Client, m *td.Message, updater *td.Message, trac
 	} else {
 		qLenAfter = cache.ChatCache.AddSongs(chatId, tracksToAdd)
 		startLen = qLenAfter - len(tracksToAdd)
+		if startLen > 0 {
+			calls.Calls.PrefetchNext(c, chatId)
+		}
 	}
 
 	if startLen == 0 {
@@ -449,6 +452,9 @@ func enqueueTrack(c *td.Client, updater *td.Message, chatId int64, saveCache *ut
 	}
 
 	if qLen > 1 {
+		if !force {
+			calls.Calls.PrefetchNext(c, chatId)
+		}
 		if force {
 			_ = calls.Calls.PlayNext(c, chatId)
 			_ = c.DeleteMessages(chatId, []int64{updater.Id}, &td.DeleteMessagesOpts{Revoke: true})
