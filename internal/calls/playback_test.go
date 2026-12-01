@@ -48,3 +48,24 @@ func TestFatalMessage(t *testing.T) {
 		t.Errorf("expected original error returned, got %v", msgOther)
 	}
 }
+
+
+func TestBeginAdvancePreventsDuplicateTransitions(t *testing.T) {
+	c := &TelegramCalls{
+		advancing: make(map[int64]bool),
+	}
+	const chatID int64 = -1001234567890
+
+	if !c.beginAdvance(chatID) {
+		t.Fatal("first transition should acquire the chat lock")
+	}
+	if c.beginAdvance(chatID) {
+		t.Fatal("second transition should be rejected while the first is active")
+	}
+
+	c.endAdvance(chatID)
+	if !c.beginAdvance(chatID) {
+		t.Fatal("a new transition should be allowed after the first finishes")
+	}
+	c.endAdvance(chatID)
+}
