@@ -24,6 +24,18 @@ var logger *l.Logger
 
 const connectWaitTimeout = 20 * time.Second
 
+type prefetchJob struct {
+	trackKey string
+	done     chan struct{}
+	path     string
+	err      error
+}
+
+type prefetchedFile struct {
+	trackKey string
+	path     string
+}
+
 type TelegramCalls struct {
 	mu                 sync.RWMutex
 	accounts           []*AssistantAccount
@@ -34,6 +46,11 @@ type TelegramCalls struct {
 
 	advanceMu sync.Mutex
 	advancing map[int64]bool
+
+	prefetchMu    sync.Mutex
+	prefetching   map[int64]*prefetchJob
+	prefetched    map[int64]prefetchedFile
+	prefetchSlots chan struct{}
 }
 
 var (
@@ -47,8 +64,11 @@ func getCalls() *TelegramCalls {
 			accounts:    make([]*AssistantAccount, 0),
 			statusCache: cache.NewCache[td.ChatMemberStatus](2 * time.Hour),
 			inviteCache: cache.NewCache[string](2 * time.Hour),
-			timeOffsets: make(map[int64]uint64),
-			advancing:  make(map[int64]bool),
+			timeOffsets:   make(map[int64]uint64),
+			advancing:    make(map[int64]bool),
+			prefetching:  make(map[int64]*prefetchJob),
+			prefetched:   make(map[int64]prefetchedFile),
+			prefetchSlots: make(chan struct{}, 3),
 		}
 	})
 	return instance
