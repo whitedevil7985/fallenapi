@@ -83,6 +83,12 @@ func fVPlayHandler(c *td.Client, m *td.Message) error {
 func handlePlay(c *td.Client, m *td.Message, isVideo bool, force bool) error {
 	chatID := m.ChatId
 
+	// A fresh playback session must always start with autoplay disabled.
+	// Autoplay can only be enabled explicitly by the user from the controls.
+	if !cache.ChatCache.IsActive(chatID) {
+		cache.ChatCache.SetAutoplay(chatID, false)
+	}
+
 	if queueLen := cache.ChatCache.GetQueueLength(chatID); queueLen > 10 {
 		_, _ = replyOrSend(c, m, "Queue is full (max 10 tracks). Use /end to clear.", nil)
 		return td.EndGroups
