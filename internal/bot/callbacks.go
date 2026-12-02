@@ -192,18 +192,25 @@ func playCallbackHandler(c *td.Client, cb *td.UpdateNewCallbackQuery) error {
 				}
 			}
 		}
-		if ok := cache.ChatCache.MoveTrackToFront(chatID, trackID); !ok {
+		if trackID == "" {
 			_ = cb.Answer(c, "Track not found in queue.", nil)
 			return nil
 		}
 
-		_ = cb.Answer(c, "Playing now.", nil)
-		if err = calls.Calls.PlayNext(c, chatID); err != nil {
-			_ = cb.Answer(c, "Unable to play the track.", nil)
+		started := calls.Calls.PlayNowAsync(c, chatID, trackID, func(playErr error) {
+			if playErr != nil {
+				c.Logger.Warn("Failed to play selected queue track", "chat_id", chatID, "track_id", trackID, "error", playErr)
+				_, _ = c.SendMessage(chatID, "Unable to play the selected track.", nil)
+				return
+			}
+			_ = c.DeleteMessages(chatID, []int64{cb.MessageId}, &td.DeleteMessagesOpts{Revoke: true})
+		})
+		if !started {
+			_ = cb.Answer(c, "A track change is already in progress.", nil)
 			return nil
 		}
 
-		_ = c.DeleteMessages(chatID, []int64{cb.MessageId}, &td.DeleteMessagesOpts{Revoke: true})
+		_ = cb.Answer(c, "Playing selected track...", nil)
 		return nil
 	}
 
